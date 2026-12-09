@@ -131,15 +131,23 @@ class AuthController extends Controller
                 'contactNumber' => $account->contact_number,
                 'createdAt' => (string) $account->created_at,
             ],
-            'household' => $household,
+            'household' => $household ? HouseholdController::transformHousehold($household) : null,
         ]);
     }
 
     /**
-     * Register a new household resident account in backend PostgreSQL.
+     * Register a new household resident account in backend PostgreSQL (Official only).
      */
     public function createHouseholdAccount(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required to register resident accounts.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'email' => 'required|email|unique:household_accounts,email',
             'password' => 'required|string|min:6',
@@ -149,21 +157,28 @@ class AuthController extends Controller
             'contactNumber' => 'nullable|string',
         ]);
 
+        if (!empty($user->barangay) && strcasecmp($validated['barangay'], $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: you can only register accounts in Barangay {$user->barangay}.",
+            ], 403);
+        }
+
         $account = HouseholdAccount::create([
             'id' => 'acc-' . Str::uuid()->toString(),
             'household_id' => $validated['householdId'] ?? null,
             'email' => strtolower(trim($validated['email'])),
             'password_hash' => Hash::make($validated['password']),
             'head_of_family' => $validated['headOfFamily'],
-            'barangay' => $validated['barangay'],
+            'barangay' => $user->barangay ?: $validated['barangay'],
             'contact_number' => $validated['contactNumber'] ?? null,
         ]);
 
         ActivityLog::record(
             'CREATE',
-            $validated['headOfFamily'],
-            'Resident Registrant',
-            $validated['barangay'],
+            $user->official_name ?? $validated['headOfFamily'],
+            $user->position ?? 'Barangay Official',
+            $account->barangay,
             "Household Account ({$account->email})",
             "New resident emergency portal account registered for {$account->head_of_family} in Barangay {$account->barangay}."
         );
@@ -184,15 +199,22 @@ class AuthController extends Controller
     }
 
     /**
-     * List registered household accounts (without password hashes).
+     * List registered household accounts (Official only, without password hashes).
      */
     public function getHouseholdAccounts(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $query = HouseholdAccount::query();
 
         // Server-Side Jurisdiction Query Scoping
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay)) {
+        if (!empty($user->barangay)) {
             $query->where('barangay', $user->barangay);
         } elseif ($request->filled('barangay')) {
             $query->where('barangay', $request->query('barangay'));
@@ -264,7 +286,6 @@ class AuthController extends Controller
             'position' => $account->position ?: 'Punong Barangay / DRRM Chief',
             'username' => $account->username,
             'hasEmail' => $hasEmail,
-            'email' => $email,
             'emailMasked' => $maskedEmail,
         ]);
     }
@@ -529,6 +550,8 @@ class AuthController extends Controller
         Cache::forget($cacheKey);
         Cache::forget("official_reset_verified:" . strtolower(trim($account->username)));
 
+        $token = $account->createToken('barangay-drrm-token')->plainTextToken;
+
         ActivityLog::record(
             'PASSWORD_RESET',
             $account->official_name,
@@ -541,6 +564,15 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Official password updated successfully. You can now log in with your new password.',
+            'token' => $token,
+            'official' => [
+                'username' => $account->username,
+                'barangay' => $account->barangay,
+                'officialName' => $account->official_name,
+                'position' => $account->position,
+                'phone' => $account->phone,
+                'email' => $account->email ?? '',
+            ],
         ]);
     }
 
@@ -585,68 +617,48 @@ class AuthController extends Controller
     public function getAdminInfo(Request $request): JsonResponse
     {
         $sanctumUser = auth('sanctum')->user() ?: $request->user();
-        $account = null;
-
-        if ($sanctumUser instanceof OfficialAccount) {
-            $account = $sanctumUser;
-        } elseif ($request->filled('username')) {
-            $cleanUser = str_replace('.', '', strtolower(trim($request->query('username'))));
-            $account = OfficialAccount::where(function ($q) use ($request, $cleanUser) {
-                $q->where('username', $request->query('username'))
-                  ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$cleanUser]);
-            })->first();
+        if (!($sanctumUser instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
         }
 
-        $barangay = $account ? $account->barangay : ($request->query('barangay') ?? 'Buang');
+        $account = $sanctumUser;
+        $barangay = $account->barangay;
 
-        // System overview statistics for admin
+        // System overview statistics for admin (strictly scoped to authenticated official's barangay)
         $totalHouseholds = Household::where('barangay', $barangay)->count();
         $evacuatedCount = Household::where('barangay', $barangay)->where('evacuation_status', 'Evacuated')->count();
         $needsEvacuateCount = Household::where('barangay', $barangay)->where('evacuation_status', 'Needs Evacuation')->count();
         $centersCount = EvacuationCenter::where('barangay', $barangay)->count();
         $reliefCount = ReliefDistribution::where('barangay', $barangay)->count();
 
-        if ($account) {
-            $isPrimaryHead = strcasecmp($account->position, 'Punong Barangay / DRRM Chief') === 0 ||
-                             str_contains(strtolower($account->position), 'punong barangay') ||
-                             str_contains(strtolower($account->position), 'chief');
-
-            return response()->json([
-                'success' => true,
-                'role' => 'admin',
-                'admin' => [
-                    'id' => (string) $account->id,
-                    'username' => $account->username,
-                    'officialName' => $account->official_name,
-                    'position' => $account->position,
-                    'barangay' => $account->barangay,
-                    'phone' => $account->phone ?? '',
-                    'email' => $account->email ?? '',
-                    'isPrimaryHead' => $isPrimaryHead,
-                    'permissions' => [
-                        'manage_accounts' => $isPrimaryHead,
-                        'manage_households' => true,
-                        'manage_evacuation_centers' => true,
-                        'manage_relief' => true,
-                        'broadcast_alerts' => true,
-                        'view_audit_logs' => true,
-                    ],
-                ],
-                'overview' => [
-                    'barangay' => $barangay,
-                    'totalHouseholds' => $totalHouseholds,
-                    'evacuatedHouseholds' => $evacuatedCount,
-                    'needsEvacuationHouseholds' => $needsEvacuateCount,
-                    'evacuationCenters' => $centersCount,
-                    'reliefDistributions' => $reliefCount,
-                ],
-            ]);
-        }
+        $isPrimaryHead = strcasecmp($account->position, 'Punong Barangay / DRRM Chief') === 0 ||
+                         str_contains(strtolower($account->position), 'punong barangay') ||
+                         str_contains(strtolower($account->position), 'chief');
 
         return response()->json([
             'success' => true,
             'role' => 'admin',
-            'message' => 'Barangay DRRM Administrator Endpoint. Pass Bearer token or ?username=... for personalized admin session.',
+            'admin' => [
+                'id' => (string) $account->id,
+                'username' => $account->username,
+                'officialName' => $account->official_name,
+                'position' => $account->position,
+                'barangay' => $account->barangay,
+                'phone' => $account->phone ?? '',
+                'email' => $account->email ?? '',
+                'isPrimaryHead' => $isPrimaryHead,
+                'permissions' => [
+                    'manage_accounts' => $isPrimaryHead,
+                    'manage_households' => true,
+                    'manage_evacuation_centers' => true,
+                    'manage_relief' => true,
+                    'broadcast_alerts' => true,
+                    'view_audit_logs' => true,
+                ],
+            ],
             'overview' => [
                 'barangay' => $barangay,
                 'totalHouseholds' => $totalHouseholds,
@@ -654,14 +666,6 @@ class AuthController extends Controller
                 'needsEvacuationHouseholds' => $needsEvacuateCount,
                 'evacuationCenters' => $centersCount,
                 'reliefDistributions' => $reliefCount,
-            ],
-            'endpoints' => [
-                'login' => 'POST /api/v1/auth/login',
-                'officials' => 'GET /api/v1/officials',
-                'households' => 'GET /api/v1/households',
-                'evacuationCenters' => 'GET /api/v1/evacuation-centers',
-                'reliefDistributions' => 'GET /api/v1/relief-distributions',
-                'activityLogs' => 'GET /api/v1/activity-logs',
             ],
         ]);
     }
@@ -677,73 +681,92 @@ class AuthController extends Controller
 
         if ($sanctumUser instanceof HouseholdAccount) {
             $account = $sanctumUser;
-        } elseif ($request->filled('email')) {
-            $cleanEmail = strtolower(trim($request->query('email')));
-            $account = HouseholdAccount::whereRaw('LOWER(email) = ?', [$cleanEmail])->first();
-        } elseif ($request->filled('householdId')) {
-            $account = HouseholdAccount::where('household_id', $request->query('householdId'))->first();
+        } elseif ($sanctumUser instanceof OfficialAccount) {
+            if ($request->filled('email')) {
+                $cleanEmail = strtolower(trim($request->query('email')));
+                $account = HouseholdAccount::whereRaw('LOWER(email) = ?', [$cleanEmail])
+                    ->where('barangay', $sanctumUser->barangay)
+                    ->first();
+            } elseif ($request->filled('householdId')) {
+                $account = HouseholdAccount::where('household_id', $request->query('householdId'))
+                    ->where('barangay', $sanctumUser->barangay)
+                    ->first();
+            }
         }
 
-        if ($account) {
-            $household = $account->household;
-            if (!$household && !empty($account->household_id)) {
-                $household = Household::find($account->household_id);
-            }
-
+        if (!$account) {
             return response()->json([
-                'success' => true,
-                'role' => 'resident',
-                'user' => [
-                    'id' => (string) $account->id,
-                    'email' => $account->email,
-                    'headOfFamily' => $account->head_of_family,
-                    'barangay' => $account->barangay,
-                    'contactNumber' => $account->contact_number ?? '',
-                    'householdId' => $account->household_id ?? '',
-                ],
-                'household' => $household ? [
-                    'id' => $household->id,
-                    'headOfFamily' => $household->head_of_family,
-                    'purok' => $household->purok,
-                    'barangay' => $household->barangay,
-                    'evacuationStatus' => $household->evacuation_status,
-                    'familyMembersCount' => $household->family_members_count,
-                    'assignedCenterId' => $household->assigned_evacuation_center_id,
-                    'assignedCenterName' => $household->assigned_evacuation_center_name,
-                    'reliefPacksReceived' => $household->relief_packs_received ?? 0,
-                    'vulnerable' => [
-                        'pregnant' => (int) ($household->pregnant_count ?? 0),
-                        'lactating' => (int) ($household->lactating_count ?? 0),
-                        'pwd' => (int) ($household->pwd_count ?? 0),
-                        'elderly' => (int) ($household->elderly_count ?? 0),
-                        'infants' => (int) ($household->infant_count ?? 0),
-                    ],
-                ] : null,
-            ]);
+                'success' => false,
+                'message' => 'Resident profile not found or unauthorized.',
+            ], 404);
+        }
+
+        $household = $account->household;
+        if (!$household && !empty($account->household_id)) {
+            $household = Household::find($account->household_id);
         }
 
         return response()->json([
             'success' => true,
             'role' => 'resident',
-            'message' => 'Resident User Endpoint. Authenticate via Bearer token (from /api/v1/auth/resident/login) or pass ?email=... to query resident profile.',
-            'endpoints' => [
-                'login' => 'POST /api/v1/auth/resident/login',
-                'register' => 'POST /api/v1/auth/resident/register',
-                'profile' => 'GET /api/v1/user/me',
+            'user' => [
+                'id' => (string) $account->id,
+                'email' => $account->email,
+                'headOfFamily' => $account->head_of_family,
+                'barangay' => $account->barangay,
+                'contactNumber' => $account->contact_number ?? '',
+                'householdId' => $account->household_id ?? '',
             ],
+            'household' => $household ? [
+                'id' => $household->id,
+                'headOfFamily' => $household->head_of_family,
+                'purok' => $household->purok,
+                'barangay' => $household->barangay,
+                'evacuationStatus' => $household->evacuation_status,
+                'familyMembersCount' => $household->family_members_count,
+                'assignedCenterId' => $household->assigned_evacuation_center_id,
+                'assignedCenterName' => $household->assigned_evacuation_center_name,
+                'reliefPacksReceived' => $household->relief_packs_received ?? 0,
+                'vulnerable' => [
+                    'pregnant' => (int) ($household->pregnant_count ?? 0),
+                    'lactating' => (int) ($household->lactating_count ?? 0),
+                    'pwd' => (int) ($household->pwd_count ?? 0),
+                    'elderly' => (int) ($household->elderly_count ?? 0),
+                    'infants' => (int) ($household->infant_count ?? 0),
+                ],
+            ] : null,
         ]);
     }
 
     /**
-     * List registered official accounts.
+     * Helper: Determine whether an official account holds Primary DRRM Head privileges.
+     */
+    protected function isPrimaryOfficial(OfficialAccount $account): bool
+    {
+        $pos = strtolower($account->position ?? '');
+        return strcasecmp($account->position ?? '', 'Punong Barangay / DRRM Chief') === 0 ||
+               str_contains($pos, 'punong barangay') ||
+               str_contains($pos, 'chief') ||
+               str_contains($pos, 'captain');
+    }
+
+    /**
+     * List registered official accounts (Official only, scoped to jurisdiction).
      */
     public function getAccounts(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $query = OfficialAccount::query();
 
         // Server-Side Jurisdiction Query Scoping
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay)) {
+        if (!empty($user->barangay)) {
             $query->where('barangay', $user->barangay);
         } elseif ($request->filled('barangay')) {
             $query->where('barangay', $request->query('barangay'));
@@ -765,10 +788,18 @@ class AuthController extends Controller
     }
 
     /**
-     * Create a new official account.
+     * Create a new official account (Primary DRRM Head only).
      */
     public function createAccount(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount) || !$this->isPrimaryOfficial($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only the Primary DRRM Head can create official accounts.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'username' => 'required|string|unique:official_accounts,username',
             'password' => 'required|string|min:6',
@@ -779,10 +810,17 @@ class AuthController extends Controller
             'email' => 'nullable|email',
         ]);
 
+        if (!empty($user->barangay) && strcasecmp($validated['barangay'], $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: you can only create accounts for Barangay {$user->barangay}.",
+            ], 403);
+        }
+
         $account = OfficialAccount::create([
             'username' => $validated['username'],
             'password_hash' => Hash::make($validated['password']),
-            'barangay' => $validated['barangay'],
+            'barangay' => $user->barangay ?: $validated['barangay'],
             'official_name' => $validated['officialName'],
             'position' => $validated['position'],
             'phone' => $validated['phone'] ?? '0917-000-0000',
@@ -791,9 +829,9 @@ class AuthController extends Controller
 
         ActivityLog::record(
             'ACCOUNT_CREATE',
-            $validated['officialName'],
-            $validated['position'],
-            $validated['barangay'],
+            $user->official_name ?? $validated['officialName'],
+            $user->position ?? $validated['position'],
+            $account->barangay,
             'Official Account Provisioning',
             "New official account created: {$account->username} ({$account->position}) in Barangay {$account->barangay}."
         );
@@ -814,10 +852,18 @@ class AuthController extends Controller
     }
 
     /**
-     * Update official account profile or credentials.
+     * Update official account profile or credentials (Primary Head or account owner only).
      */
     public function updateAccount(Request $request, string $username): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $cleanUsername = str_replace('.', '', strtolower(trim($username)));
         $account = OfficialAccount::where(function ($q) use ($username, $cleanUsername) {
             $q->where('username', $username)
@@ -826,6 +872,21 @@ class AuthController extends Controller
 
         if (!$account) {
             return response()->json(['success' => false, 'message' => 'Official account not found.'], 404);
+        }
+
+        if (!empty($user->barangay) && strcasecmp($account->barangay, $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: this account belongs to Barangay {$account->barangay}.",
+            ], 403);
+        }
+
+        $isOwner = strcasecmp($user->username, $account->username) === 0;
+        if (!$isOwner && !$this->isPrimaryOfficial($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only the Primary DRRM Head can update other official accounts.',
+            ], 403);
         }
 
         $validated = $request->validate([
@@ -856,8 +917,8 @@ class AuthController extends Controller
 
         ActivityLog::record(
             'ACCOUNT_UPDATE',
-            $request->input('officerName', $account->official_name),
-            $request->input('officerRole', $account->position),
+            $user->official_name ?? $account->official_name,
+            $user->position ?? $account->position,
             $account->barangay,
             "Official Account (@{$account->username})",
             "Updated official account details/credentials for {$account->official_name}."
@@ -879,10 +940,18 @@ class AuthController extends Controller
     }
 
     /**
-     * Delete registered official account.
+     * Delete registered official account (Primary DRRM Head only).
      */
     public function deleteAccount(Request $request, string $username): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount) || !$this->isPrimaryOfficial($user)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only the Primary DRRM Head can delete official accounts.',
+            ], 403);
+        }
+
         $cleanUsername = str_replace('.', '', strtolower(trim($username)));
         $account = OfficialAccount::where(function ($q) use ($username, $cleanUsername) {
             $q->where('username', $username)
@@ -893,14 +962,28 @@ class AuthController extends Controller
             return response()->json(['success' => false, 'message' => 'Official account not found.'], 404);
         }
 
+        if (!empty($user->barangay) && strcasecmp($account->barangay, $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: this account belongs to Barangay {$account->barangay}.",
+            ], 403);
+        }
+
+        if (strcasecmp($user->username, $account->username) === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You cannot delete your own active primary official account.',
+            ], 422);
+        }
+
         $officialName = $account->official_name;
         $brgy = $account->barangay;
         $account->delete();
 
         ActivityLog::record(
             'ACCOUNT_DELETE',
-            $request->input('officerName', 'Barangay DRRM Chief'),
-            $request->input('officerRole', 'DRRM Chief'),
+            $user->official_name ?? 'Barangay DRRM Chief',
+            $user->position ?? 'DRRM Chief',
             $brgy,
             "Official Account (@{$username})",
             "Deleted official account for {$officialName}."

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\BarangayConfig;
+use App\Models\OfficialAccount;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -12,9 +13,22 @@ class BarangayConfigController extends Controller
     /**
      * Get configs for all barangays.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $configs = BarangayConfig::all();
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
+        $query = BarangayConfig::query();
+        if (!empty($user->barangay)) {
+            $query->where('name', $user->barangay);
+        }
+
+        $configs = $query->get();
         $transformed = [];
         foreach ($configs as $c) {
             $transformed[$c->name] = [
@@ -39,6 +53,21 @@ class BarangayConfigController extends Controller
      */
     public function update(Request $request, string $name): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
+        if (!empty($user->barangay) && strcasecmp($name, $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: you can only configure Barangay {$user->barangay}.",
+            ], 403);
+        }
+
         $validated = $request->validate([
             'hotline' => 'nullable|string|max:100',
             'evacuationLead' => 'nullable|string|max:150',

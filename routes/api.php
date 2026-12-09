@@ -17,6 +17,14 @@ use Illuminate\Support\Facades\Route;
 */
 
 $healthHandler = function () {
+    $sanctumUser = auth('sanctum')->user();
+    if (!($sanctumUser instanceof \App\Models\OfficialAccount)) {
+        return response()->json([
+            'status' => 'ok',
+            'timestamp' => now('Asia/Manila')->toIso8601String(),
+        ]);
+    }
+
     $dbConnected = false;
     $dbMessage = 'Disconnected';
     $counts = [
@@ -71,18 +79,19 @@ $healthHandler = function () {
     ]);
 };
 
-// Health checks (Public system status)
+// Health checks (Minimal public status; detailed DB stats require Official authentication)
 Route::get('/health', $healthHandler);
 
-// Dedicated Admin & User Endpoints (Root alias)
-Route::get('/admin', [AuthController::class, 'getAdminInfo']);
-Route::get('/user', [AuthController::class, 'getUserInfo']);
+// Protected Dedicated Admin & User Endpoints (Root alias)
+Route::middleware(['throttle:api', 'auth:sanctum'])->group(function () {
+    Route::get('/admin', [AuthController::class, 'getAdminInfo']);
+    Route::get('/user', [AuthController::class, 'getUserInfo']);
+});
 
-// Authentication & Password Recovery (Strict 5 reqs/min limiter)
+// Public Authentication & Password Recovery (Strict rate limiter)
 Route::prefix('auth')->middleware('throttle:auth-strict')->group(function () {
     Route::post('/login', [AuthController::class, 'login']);
     Route::post('/resident/login', [AuthController::class, 'residentLogin']);
-    Route::post('/resident/register', [AuthController::class, 'createHouseholdAccount']);
     Route::post('/security-question', [AuthController::class, 'getSecurityQuestion']);
     Route::post('/verify-security-answer', [AuthController::class, 'verifySecurityAnswer']);
     Route::post('/send-reset-otp', [AuthController::class, 'sendResetOtp']);
@@ -91,15 +100,14 @@ Route::prefix('auth')->middleware('throttle:auth-strict')->group(function () {
     Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 });
 
-// Public / Read & Write endpoints (General 60 reqs/min DDoS protection)
+// v1 API Endpoints (General DDoS protection)
 Route::prefix('v1')->middleware('throttle:api')->group(function () use ($healthHandler) {
     Route::get('/health', $healthHandler);
 
-    // Auth routes alias in v1 (Strict 5 reqs/min limiter)
+    // Public Auth routes alias in v1 (Strict rate limiter)
     Route::prefix('auth')->middleware('throttle:auth-strict')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/resident/login', [AuthController::class, 'residentLogin']);
-        Route::post('/resident/register', [AuthController::class, 'createHouseholdAccount']);
         Route::post('/security-question', [AuthController::class, 'getSecurityQuestion']);
         Route::post('/verify-security-answer', [AuthController::class, 'verifySecurityAnswer']);
         Route::post('/send-reset-otp', [AuthController::class, 'sendResetOtp']);
@@ -108,57 +116,59 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () use ($healthH
         Route::post('/reset-password', [AuthController::class, 'resetPassword']);
     });
 
-    // Officials roster & account management
-    Route::get('/officials', [AuthController::class, 'getAccounts']);
-    Route::post('/officials', [AuthController::class, 'createAccount'])->middleware('throttle:api-write');
-    Route::match(['put', 'patch', 'post'], '/officials/{username}', [AuthController::class, 'updateAccount'])->middleware('throttle:api-write');
-    Route::delete('/officials/{username}', [AuthController::class, 'deleteAccount'])->middleware('throttle:api-write');
-
-    // Household resident accounts
-    Route::get('/household-accounts', [AuthController::class, 'getHouseholdAccounts']);
-    Route::post('/household-accounts', [AuthController::class, 'createHouseholdAccount'])->middleware('throttle:auth-strict');
-
-    // Households
-    Route::get('/households', [HouseholdController::class, 'index']);
-    Route::post('/households', [HouseholdController::class, 'store'])->middleware('throttle:api-write');
-    Route::post('/households/broadcast-status', [HouseholdController::class, 'broadcastStatus'])->middleware('throttle:api-write');
-    Route::match(['patch', 'post'], '/households/{id}/status', [HouseholdController::class, 'updateStatus'])->middleware('throttle:api-write');
-    Route::match(['put', 'patch', 'post'], '/households/{id}', [HouseholdController::class, 'update'])->middleware('throttle:api-write');
-    Route::delete('/households/{id}', [HouseholdController::class, 'destroy'])->middleware('throttle:api-write');
-
-    // Evacuation Centers
-    Route::get('/evacuation-centers', [EvacuationCenterController::class, 'index']);
-    Route::post('/evacuation-centers', [EvacuationCenterController::class, 'store'])->middleware('throttle:api-write');
-    Route::delete('/evacuation-centers/{id}', [EvacuationCenterController::class, 'destroy'])->middleware('throttle:api-write');
-    Route::post('/evacuation-centers/{id}/assign', [EvacuationCenterController::class, 'assignHousehold'])->middleware('throttle:api-write');
-
-    // Barangay Configurations
-    Route::get('/barangay-configs', [BarangayConfigController::class, 'index']);
-    Route::match(['put', 'patch', 'post'], '/barangay-configs/{name}', [BarangayConfigController::class, 'update'])->middleware('throttle:api-write');
-
-    // Relief Distribution
-    Route::get('/relief-distributions', [ReliefDistributionController::class, 'index']);
-    Route::post('/relief-distributions', [ReliefDistributionController::class, 'store'])->middleware('throttle:api-write');
-
-    // Activity & Audit Logs
-    Route::get('/activity-logs', [ActivityLogController::class, 'index']);
-    Route::post('/activity-logs', [ActivityLogController::class, 'store'])->middleware('throttle:api-write');
-    Route::get('/activity-logs/export-csv', [ActivityLogController::class, 'exportCsv']);
-
-    // Dedicated Admin Endpoints
-    Route::get('/admin', [AuthController::class, 'getAdminInfo']);
-    Route::get('/admin/me', [AuthController::class, 'getAdminInfo']);
-
-    // Dedicated User / Resident Endpoints
-    Route::get('/user', [AuthController::class, 'getUserInfo']);
-    Route::get('/user/me', [AuthController::class, 'getUserInfo']);
-    Route::get('/resident/me', [AuthController::class, 'getUserInfo']);
-
-    // Protected Routes (Session Verification)
+    // All operational & sensitive data endpoints strictly require valid Sanctum authentication
     Route::middleware('auth:sanctum')->group(function () {
+        // Session endpoints
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/user', function (Request $request) {
             return $request->user();
         });
+        Route::post('/auth/resident/register', [AuthController::class, 'createHouseholdAccount'])->middleware('throttle:api-write');
+
+        // Officials roster & account management
+        Route::get('/officials', [AuthController::class, 'getAccounts']);
+        Route::post('/officials', [AuthController::class, 'createAccount'])->middleware('throttle:api-write');
+        Route::match(['put', 'patch', 'post'], '/officials/{username}', [AuthController::class, 'updateAccount'])->middleware('throttle:api-write');
+        Route::delete('/officials/{username}', [AuthController::class, 'deleteAccount'])->middleware('throttle:api-write');
+
+        // Household resident accounts
+        Route::get('/household-accounts', [AuthController::class, 'getHouseholdAccounts']);
+        Route::post('/household-accounts', [AuthController::class, 'createHouseholdAccount'])->middleware('throttle:api-write');
+
+        // Households
+        Route::get('/households', [HouseholdController::class, 'index']);
+        Route::post('/households', [HouseholdController::class, 'store'])->middleware('throttle:api-write');
+        Route::post('/households/broadcast-status', [HouseholdController::class, 'broadcastStatus'])->middleware('throttle:api-write');
+        Route::match(['patch', 'post'], '/households/{id}/status', [HouseholdController::class, 'updateStatus'])->middleware('throttle:api-write');
+        Route::match(['put', 'patch', 'post'], '/households/{id}', [HouseholdController::class, 'update'])->middleware('throttle:api-write');
+        Route::delete('/households/{id}', [HouseholdController::class, 'destroy'])->middleware('throttle:api-write');
+
+        // Evacuation Centers
+        Route::get('/evacuation-centers', [EvacuationCenterController::class, 'index']);
+        Route::post('/evacuation-centers', [EvacuationCenterController::class, 'store'])->middleware('throttle:api-write');
+        Route::delete('/evacuation-centers/{id}', [EvacuationCenterController::class, 'destroy'])->middleware('throttle:api-write');
+        Route::post('/evacuation-centers/{id}/assign', [EvacuationCenterController::class, 'assignHousehold'])->middleware('throttle:api-write');
+
+        // Barangay Configurations
+        Route::get('/barangay-configs', [BarangayConfigController::class, 'index']);
+        Route::match(['put', 'patch', 'post'], '/barangay-configs/{name}', [BarangayConfigController::class, 'update'])->middleware('throttle:api-write');
+
+        // Relief Distribution
+        Route::get('/relief-distributions', [ReliefDistributionController::class, 'index']);
+        Route::post('/relief-distributions', [ReliefDistributionController::class, 'store'])->middleware('throttle:api-write');
+
+        // Activity & Audit Logs
+        Route::get('/activity-logs', [ActivityLogController::class, 'index']);
+        Route::post('/activity-logs', [ActivityLogController::class, 'store'])->middleware('throttle:api-write');
+        Route::get('/activity-logs/export-csv', [ActivityLogController::class, 'exportCsv']);
+
+        // Dedicated Admin Endpoints
+        Route::get('/admin', [AuthController::class, 'getAdminInfo']);
+        Route::get('/admin/me', [AuthController::class, 'getAdminInfo']);
+
+        // Dedicated User / Resident Endpoints
+        Route::get('/user', [AuthController::class, 'getUserInfo']);
+        Route::get('/user/me', [AuthController::class, 'getUserInfo']);
+        Route::get('/resident/me', [AuthController::class, 'getUserInfo']);
     });
 });

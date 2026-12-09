@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\OfficialAccount;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,11 +16,18 @@ class ActivityLogController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required to view activity logs.',
+            ], 403);
+        }
+
         $query = ActivityLog::query();
 
         // Server-Side Jurisdiction Query Scoping
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay)) {
+        if (!empty($user->barangay)) {
             $query->where('barangay', $user->barangay);
         } elseif ($request->filled('barangay')) {
             $query->where('barangay', $request->query('barangay'));
@@ -75,6 +83,14 @@ class ActivityLogController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'actionType' => 'required|string',
             'actorName' => 'required|string',
@@ -85,11 +101,18 @@ class ActivityLogController extends Controller
             'terminal' => 'nullable|string',
         ]);
 
+        if (!empty($user->barangay) && strcasecmp($validated['barangay'], $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction log entry for Barangay {$validated['barangay']}.",
+            ], 403);
+        }
+
         $log = ActivityLog::record(
             $validated['actionType'],
             $validated['actorName'],
             $validated['actorRole'],
-            $validated['barangay'],
+            $user->barangay ?: $validated['barangay'],
             $validated['target'],
             $validated['details'],
             $validated['terminal'] ?? null
@@ -101,10 +124,17 @@ class ActivityLogController extends Controller
     /**
      * Export audit logs to formatted CSV with UTF-8 BOM.
      */
-    public function exportCsv(Request $request): StreamedResponse
+    public function exportCsv(Request $request): StreamedResponse|JsonResponse
     {
         $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay)) {
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required to export audit logs.',
+            ], 403);
+        }
+
+        if (!empty($user->barangay)) {
             $barangay = $user->barangay;
         } else {
             $barangay = $request->query('barangay', 'All');

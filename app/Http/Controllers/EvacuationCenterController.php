@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\EvacuationCenter;
 use App\Models\Household;
+use App\Models\OfficialAccount;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -15,11 +16,18 @@ class EvacuationCenterController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
         $query = EvacuationCenter::query();
 
         // Server-Side Jurisdiction Query Scoping
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay)) {
+        if (!empty($user->barangay)) {
             $query->where('barangay', $user->barangay);
         } elseif ($request->filled('barangay')) {
             $query->where('barangay', $request->query('barangay'));
@@ -51,10 +59,17 @@ class EvacuationCenterController extends Controller
      */
     public function assignHousehold(Request $request, string $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $center = EvacuationCenter::findOrFail($id);
 
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay) && $center->barangay !== $user->barangay) {
+        if (!empty($user->barangay) && $center->barangay !== $user->barangay) {
             return response()->json([
                 'success' => false,
                 'message' => "Unauthorized cross-jurisdiction action: this evacuation center belongs to Barangay {$center->barangay}.",
@@ -101,6 +116,14 @@ class EvacuationCenterController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'id' => 'nullable|string',
             'name' => 'required|string|max:150',
@@ -114,6 +137,13 @@ class EvacuationCenterController extends Controller
             'status' => 'required|in:Open,Full,Standby',
             'facilities' => 'nullable|array',
         ]);
+
+        if (!empty($user->barangay) && strcasecmp($validated['barangay'], $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: you can only manage centers in Barangay {$user->barangay}.",
+            ], 403);
+        }
 
         $id = $validated['id'] ?? ('center-' . strtolower(substr($validated['barangay'], 0, 3)) . '-' . time());
 
@@ -165,13 +195,20 @@ class EvacuationCenterController extends Controller
      */
     public function destroy(Request $request, string $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required.',
+            ], 403);
+        }
+
         $center = EvacuationCenter::find($id);
         if (!$center) {
             return response()->json(['success' => false, 'message' => 'Center not found'], 404);
         }
 
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay) && $center->barangay !== $user->barangay) {
+        if (!empty($user->barangay) && $center->barangay !== $user->barangay) {
             return response()->json([
                 'success' => false,
                 'message' => "Unauthorized cross-jurisdiction action: this evacuation center belongs to Barangay {$center->barangay}.",

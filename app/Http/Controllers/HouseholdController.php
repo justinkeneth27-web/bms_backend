@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\EvacuationCenter;
 use App\Models\Household;
+use App\Models\HouseholdAccount;
+use App\Models\OfficialAccount;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -45,11 +47,46 @@ class HouseholdController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
         $query = Household::with('evacuationCenter');
 
+        // Resident users may ONLY view their own linked household record
+        if ($user instanceof HouseholdAccount) {
+            if (!empty($user->household_id)) {
+                $query->where('id', $user->household_id);
+            } else {
+                $query->where('head_of_family', $user->head_of_family)
+                      ->where('barangay', $user->barangay);
+            }
+
+            $households = $query->get();
+            $transformed = $households->map(function ($h) {
+                return self::transformHousehold($h);
+            });
+
+            return response()->json([
+                'success' => true,
+                'count' => $transformed->count(),
+                'data' => $transformed,
+            ]);
+        }
+
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized.',
+            ], 403);
+        }
+
         // Server-Side Jurisdiction Query Scoping (DPA / RA 10173 Compliance)
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay)) {
+        if (!empty($user->barangay)) {
             $query->where('barangay', $user->barangay);
         } elseif ($request->filled('barangay')) {
             $query->where('barangay', $request->query('barangay'));
@@ -95,6 +132,14 @@ class HouseholdController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required to register households.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'headOfFamily' => 'required|string|max:150',
             'birthday' => 'nullable|string',
@@ -115,6 +160,13 @@ class HouseholdController extends Controller
             'specialNeeds' => 'nullable|array',
             'familyMembers' => 'nullable|array',
         ]);
+
+        if (!empty($user->barangay) && strcasecmp($validated['barangay'], $user->barangay) !== 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Unauthorized cross-jurisdiction action: you can only register households in Barangay {$user->barangay}.",
+            ], 403);
+        }
 
         $bShort = strtolower(substr($validated['barangay'], 0, 3));
         $id = $request->input('id') ?? ('hh-' . $bShort . '-' . (Household::where('barangay', $validated['barangay'])->count() + 1));
@@ -161,11 +213,18 @@ class HouseholdController extends Controller
      */
     public function update(Request $request, string $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required to modify household records.',
+            ], 403);
+        }
+
         $household = Household::findOrFail($id);
 
         // Security Guard: Prevent cross-jurisdiction updates
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay) && strtolower($household->barangay) !== strtolower($user->barangay)) {
+        if (!empty($user->barangay) && strtolower($household->barangay) !== strtolower($user->barangay)) {
             return response()->json([
                 'success' => false,
                 'message' => "Unauthorized cross-jurisdiction action: this record belongs to Barangay {$household->barangay}.",
@@ -232,6 +291,14 @@ class HouseholdController extends Controller
      */
     public function broadcastStatus(Request $request): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Only Barangay Officials can broadcast emergency status directives.',
+            ], 403);
+        }
+
         $validated = $request->validate([
             'barangay' => 'required|in:Buang,Nagsipit',
             'status' => 'required|in:SAFE,MODERATE,EMERGENCY',
@@ -241,8 +308,7 @@ class HouseholdController extends Controller
         ]);
 
         // Security Guard: Prevent broadcasting outside assigned jurisdiction
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay) && strtolower($validated['barangay']) !== strtolower($user->barangay)) {
+        if (!empty($user->barangay) && strtolower($validated['barangay']) !== strtolower($user->barangay)) {
             return response()->json([
                 'success' => false,
                 'message' => "Unauthorized: You can only broadcast status directives for your jurisdiction (Barangay {$user->barangay}).",
@@ -275,16 +341,38 @@ class HouseholdController extends Controller
      */
     public function updateStatus(Request $request, string $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!$user) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
         $household = Household::findOrFail($id);
         $oldStatus = $household->status;
 
-        // Security Guard: Prevent cross-jurisdiction status changes
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay) && strtolower($household->barangay) !== strtolower($user->barangay)) {
-            return response()->json([
-                'success' => false,
-                'message' => "Unauthorized cross-jurisdiction action: this record belongs to Barangay {$household->barangay}.",
-            ], 403);
+        if ($user instanceof HouseholdAccount) {
+            $ownsHousehold = (!empty($user->household_id) && $household->id === $user->household_id) ||
+                (empty($user->household_id) &&
+                 strcasecmp($household->head_of_family, $user->head_of_family) === 0 &&
+                 strcasecmp($household->barangay, $user->barangay) === 0);
+            if (!$ownsHousehold) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Unauthorized: Residents can only update their own household status.',
+                ], 403);
+            }
+        } elseif ($user instanceof OfficialAccount) {
+            // Security Guard: Prevent cross-jurisdiction status changes
+            if (!empty($user->barangay) && strtolower($household->barangay) !== strtolower($user->barangay)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => "Unauthorized cross-jurisdiction action: this record belongs to Barangay {$household->barangay}.",
+                ], 403);
+            }
+        } else {
+            return response()->json(['success' => false, 'message' => 'Unauthorized.'], 403);
         }
 
         $validated = $request->validate([
@@ -335,11 +423,18 @@ class HouseholdController extends Controller
      */
     public function destroy(Request $request, string $id): JsonResponse
     {
+        $user = auth('sanctum')->user() ?: $request->user();
+        if (!($user instanceof OfficialAccount)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthorized: Official authentication required to delete household records.',
+            ], 403);
+        }
+
         $household = Household::findOrFail($id);
 
         // Security Guard: Prevent cross-jurisdiction deletions
-        $user = auth('sanctum')->user() ?: $request->user();
-        if ($user && !empty($user->barangay) && $household->barangay !== $user->barangay) {
+        if (!empty($user->barangay) && $household->barangay !== $user->barangay) {
             return response()->json([
                 'success' => false,
                 'message' => "Unauthorized cross-jurisdiction action: this record belongs to Barangay {$household->barangay}.",
