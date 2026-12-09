@@ -22,7 +22,7 @@ class HouseholdController extends Controller
         return [
             'id' => $h->id,
             'headOfFamily' => $h->head_of_family,
-            'birthday' => $h->birthday ? (is_string($h->birthday) ? $h->birthday : $h->birthday->format('Y-m-d')) : '',
+            'birthday' => $h->birthday instanceof \DateTimeInterface ? $h->birthday->format('Y-m-d') : (is_string($h->birthday) ? $h->birthday : ''),
             'age' => (int) $h->age,
             'contactNumber' => $h->contact_number,
             'numberOfMembers' => (int) $h->number_of_members,
@@ -40,6 +40,23 @@ class HouseholdController extends Controller
             'lastStatusUpdate' => $h->last_status_update ? $h->last_status_update->toIso8601String() : Carbon::now('Asia/Manila')->toIso8601String(),
             'createdAt' => $h->created_at ? $h->created_at->toIso8601String() : Carbon::now('Asia/Manila')->toIso8601String(),
         ];
+    }
+
+    /**
+     * Transform a collection of Household models into a JSON-ready list.
+     *
+     * @param iterable<mixed> $households
+     * @return array<int, array<string, mixed>>
+     */
+    private static function transformHouseholds(iterable $households): array
+    {
+        $transformed = [];
+        foreach ($households as $h) {
+            if ($h instanceof Household) {
+                $transformed[] = self::transformHousehold($h);
+            }
+        }
+        return $transformed;
     }
 
     /**
@@ -67,13 +84,11 @@ class HouseholdController extends Controller
             }
 
             $households = $query->get();
-            $transformed = $households->map(function ($h) {
-                return self::transformHousehold($h);
-            });
+            $transformed = self::transformHouseholds($households);
 
             return response()->json([
                 'success' => true,
-                'count' => $transformed->count(),
+                'count' => count($transformed),
                 'data' => $transformed,
             ]);
         }
@@ -116,13 +131,11 @@ class HouseholdController extends Controller
 
         $households = $query->orderBy('created_at', 'desc')->get();
 
-        $transformed = $households->map(function ($h) {
-            return self::transformHousehold($h);
-        });
+        $transformed = self::transformHouseholds($households);
 
         return response()->json([
             'success' => true,
-            'count' => $transformed->count(),
+            'count' => count($transformed),
             'data' => $transformed,
         ]);
     }
