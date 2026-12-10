@@ -82,6 +82,10 @@ class DdosProtectionMiddleware
         if ($request->secure() || strcasecmp((string) $request->header('X-Forwarded-Proto'), 'https') === 0) {
             $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
         }
+        if ($request->is('api/*') && !$response->headers->has('Cache-Control')) {
+            $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+            $response->headers->set('Pragma', 'no-cache');
+        }
 
         return $response;
     }
