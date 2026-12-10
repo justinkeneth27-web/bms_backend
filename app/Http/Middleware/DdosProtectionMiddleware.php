@@ -64,11 +64,24 @@ class DdosProtectionMiddleware
         // 3. Process the request
         $response = $next($request);
 
-        // 4. Inject OWASP Security Headers into all responses
+        // 4. Remove fingerprinting headers & inject OWASP Security Headers into all responses
+        if (function_exists('header_remove')) {
+            @header_remove('X-Powered-By');
+        }
+        $response->headers->remove('X-Powered-By');
+        $response->headers->remove('Server');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $response->headers->set('X-XSS-Protection', '1; mode=block');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        $response->headers->set('Permissions-Policy', 'geolocation=(self), camera=(), microphone=()');
+        $response->headers->set(
+            'Content-Security-Policy',
+            "default-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
+        );
+        if ($request->secure() || strcasecmp((string) $request->header('X-Forwarded-Proto'), 'https') === 0) {
+            $response->headers->set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+        }
 
         return $response;
     }

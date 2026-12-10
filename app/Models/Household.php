@@ -6,6 +6,28 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property string $id
+ * @property string $head_of_family
+ * @property \Carbon\Carbon|string|null $birthday
+ * @property int $age
+ * @property string $contact_number
+ * @property int $number_of_members
+ * @property string|null $house_number
+ * @property string $purok
+ * @property string $barangay
+ * @property string $complete_address
+ * @property array<string, float>|null $location
+ * @property string $status
+ * @property string|null $status_note
+ * @property string|null $evacuation_center_id
+ * @property string $verification_status
+ * @property array<int, string>|null $special_needs
+ * @property array<int, array<string, mixed>>|null $family_members
+ * @property \Carbon\Carbon|null $last_status_update
+ * @property \Carbon\Carbon|null $created_at
+ * @property \Carbon\Carbon|null $updated_at
+ */
 class Household extends Model
 {
     protected $table = 'households';

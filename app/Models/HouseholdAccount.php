@@ -7,6 +7,17 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\HasApiTokens;
 
+/**
+ * @property string $id
+ * @property string|null $household_id
+ * @property string $email
+ * @property string $password_hash
+ * @property string $head_of_family
+ * @property string $barangay
+ * @property string|null $contact_number
+ * @property \Carbon\Carbon|null $created_at
+ * @property \Carbon\Carbon|null $updated_at
+ */
 class HouseholdAccount extends Authenticatable
 {
     use HasApiTokens, Notifiable;
