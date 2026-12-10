@@ -406,18 +406,35 @@ class HouseholdController extends Controller
         } elseif ($validated['status'] === 'SAFE') {
             $household->verification_status = 'Verified';
         }
+        $oldCenter = $household->evacuation_center_id;
+        $newCenter = $oldCenter;
+        $centerChanged = false;
         if (array_key_exists('evacuationCenterId', $validated)) {
-            $oldCenter = $household->evacuation_center_id;
-            $household->evacuation_center_id = !empty($validated['evacuationCenterId']) ? $validated['evacuationCenterId'] : null;
-            if ($oldCenter) {
-                EvacuationCenter::find($oldCenter)?->recalculateAssignedCount();
+            $incomingCenter = !empty($validated['evacuationCenterId']) ? $validated['evacuationCenterId'] : null;
+            if ($incomingCenter !== null) {
+                $centerModel = EvacuationCenter::find($incomingCenter);
+                if (!$centerModel || strcasecmp($centerModel->barangay, $household->barangay) !== 0) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Invalid evacuation center for this barangay.',
+                    ], 422);
+                }
             }
-            if ($household->evacuation_center_id) {
-                EvacuationCenter::find($household->evacuation_center_id)?->recalculateAssignedCount();
-            }
+            $newCenter = $incomingCenter;
+            $centerChanged = ($oldCenter !== $newCenter);
+            $household->evacuation_center_id = $newCenter;
         }
         $household->last_status_update = Carbon::now('Asia/Manila');
         $household->save();
+
+        if ($centerChanged) {
+            if ($oldCenter) {
+                EvacuationCenter::find($oldCenter)?->recalculateAssignedCount();
+            }
+            if ($newCenter) {
+                EvacuationCenter::find($newCenter)?->recalculateAssignedCount();
+            }
+        }
 
         ActivityLog::record(
             'STATUS_CHANGE',

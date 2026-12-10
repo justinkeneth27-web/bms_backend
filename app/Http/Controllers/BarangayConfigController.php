@@ -80,6 +80,27 @@ class BarangayConfigController extends Controller
         ]);
 
         $config = BarangayConfig::firstOrNew(['name' => $name]);
+
+        // Ensure required columns have valid defaults when inserting a new barangay config row
+        $isNagsipit = strcasecmp($name, 'Nagsipit') === 0;
+        if ($config->center_lat === null) {
+            $config->center_lat = $isNagsipit ? 13.3560 : 13.3421;
+        }
+        if ($config->center_lng === null) {
+            $config->center_lng = $isNagsipit ? 123.7150 : 123.6980;
+        }
+        if ($config->puroks === null) {
+            $config->puroks = $isNagsipit
+                ? ['Purok 1', 'Purok 2', 'Purok 3', 'Purok 4', 'Purok 5', 'Purok 6']
+                : ['Purok 1', 'Purok 2', 'Purok 3', 'Purok 4', 'Purok 5', 'Purok 6', 'Purok 7'];
+        }
+        if (empty($config->hotline)) {
+            $config->hotline = $isNagsipit ? '(052) 742-2099 / 0918-777-0202' : '(052) 742-1088 / 0917-555-0101';
+        }
+        if (empty($config->evacuation_lead)) {
+            $config->evacuation_lead = $isNagsipit ? 'DRRM Officer Cynthia Ramos' : 'Barangay Captain Rolando Santos';
+        }
+
         if (!empty($validated['hotline'])) {
             $config->hotline = $validated['hotline'];
         }
