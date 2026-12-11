@@ -27,6 +27,10 @@
       "value": "hh-buang-1"
     },
     {
+      "key": "reliefBatchId",
+      "value": ""
+    },
+    {
       "key": "centerId",
       "value": "center-buang-1"
     }
@@ -627,6 +631,67 @@
       "name": "Relief distributions",
       "item": [
         {
+          "name": "List relief batches",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/relief-batches?barangay={{barangay}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "relief-batches"
+              ],
+              "query": [
+                {
+                  "key": "barangay",
+                  "value": "{{barangay}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create relief batch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"barangay\": \"{{barangay}}\",\n  \"name\": \"December 2026 Food Packs\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/relief-batches",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "relief-batches"
+              ]
+            }
+          }
+        },
+        {
           "name": "List relief distributions",
           "request": {
             "method": "GET",
@@ -673,7 +738,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"householdId\": \"{{householdId}}\",\n  \"item\": \"Food pack\",\n  \"qty\": \"1 pack\",\n  \"location\": \"Barangay Hall\",\n  \"officerName\": \"Juan Dela Cruz\",\n  \"notes\": \"Initial distribution\"\n}",
+              "raw": "{\n  \"householdId\": \"{{householdId}}\",\n  \"batchId\": \"{{reliefBatchId}}\",\n  \"item\": \"Food pack\",\n  \"qty\": \"1 pack\",\n  \"location\": \"Barangay Hall\",\n  \"officerName\": \"Juan Dela Cruz\",\n  \"notes\": \"Initial distribution\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

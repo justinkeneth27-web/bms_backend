@@ -21,6 +21,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<string, float>|null $location
  * @property string $status
  * @property string|null $status_note
+ * @property int $resident_status_attempts
+ * @property bool $resident_evacuation_choice_used
  * @property string $evacuation_verification_status
  * @property string|null $evacuation_center_id
  * @property string $verification_status
@@ -50,6 +52,8 @@ class Household extends Model
         'location',
         'status',
         'status_note',
+        'resident_status_attempts',
+        'resident_evacuation_choice_used',
         'evacuation_verification_status',
         'evacuation_center_id',
         'verification_status',
@@ -65,6 +69,8 @@ class Household extends Model
         'birthday' => 'date',
         'age' => 'integer',
         'number_of_members' => 'integer',
+        'resident_status_attempts' => 'integer',
+        'resident_evacuation_choice_used' => 'boolean',
         'last_status_update' => 'datetime',
     ];
 

@@ -156,6 +156,8 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () use ($healthH
         // Relief Distribution
         Route::get('/relief-distributions', [ReliefDistributionController::class, 'index']);
         Route::post('/relief-distributions', [ReliefDistributionController::class, 'store'])->middleware('throttle:api-write');
+        Route::get('/relief-batches', [ReliefDistributionController::class, 'indexBatches']);
+        Route::post('/relief-batches', [ReliefDistributionController::class, 'storeBatch'])->middleware('throttle:api-write');
 
         // Activity & Audit Logs
         Route::get('/activity-logs', [ActivityLogController::class, 'index']);

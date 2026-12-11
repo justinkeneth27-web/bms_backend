@@ -91,6 +91,7 @@ class EvacuationCenterController extends Controller
         }
         $household->evacuation_center_id = $center->id;
         $household->status = 'EMERGENCY';
+        $household->resident_evacuation_choice_used = true;
         $household->save();
 
         $center->recalculateAssignedCount();

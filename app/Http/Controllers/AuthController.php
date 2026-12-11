@@ -88,7 +88,7 @@ class AuthController extends Controller
         ]);
 
         $cleanEmail = strtolower(trim($validated['email']));
-        $account = HouseholdAccount::whereRaw('LOWER(email) = ?', [$cleanEmail])->first();
+        $account = HouseholdAccount::where('email', $cleanEmail)->first();
 
         if (!$account || !$account->verifyPassword($validated['password'])) {
             return response()->json([
@@ -149,7 +149,20 @@ class AuthController extends Controller
         }
 
         $validated = $request->validate([
-            'email' => 'required|email|unique:household_accounts,email',
+            'email' => [
+                'required',
+                'string',
+                'email:rfc',
+                'unique:household_accounts,email',
+                function ($attribute, $value, $fail): void {
+                    if (
+                        !is_string($value) ||
+                        !preg_match('/^[A-Z0-9._%+-]+@(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\.)+[A-Z]{2,}$/i', $value)
+                    ) {
+                        $fail('Please enter a valid email address with a domain, such as name@gmail.com.');
+                    }
+                },
+            ],
             'password' => 'required|string|min:6',
             'householdId' => 'nullable|string',
             'headOfFamily' => 'required|string',

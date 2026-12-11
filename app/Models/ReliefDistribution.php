@@ -14,6 +14,7 @@ class ReliefDistribution extends Model
     protected $fillable = [
         'id',
         'household_id',
+        'batch_id',
         'recipient_name',
         'barangay',
         'purok',
@@ -32,5 +33,10 @@ class ReliefDistribution extends Model
     public function household(): BelongsTo
     {
         return $this->belongsTo(Household::class, 'household_id', 'id');
+    }
+
+    public function batch(): BelongsTo
+    {
+        return $this->belongsTo(ReliefBatch::class, 'batch_id', 'id');
     }
 }

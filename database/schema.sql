@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS households (
     location JSONB NOT NULL DEFAULT '{"lat": 0.0, "lng": 0.0}',
     status VARCHAR(20) NOT NULL DEFAULT 'SAFE' CHECK (status IN ('SAFE', 'MODERATE', 'EMERGENCY')),
     status_note TEXT NULL,
+    resident_status_attempts SMALLINT NOT NULL DEFAULT 0 CHECK (resident_status_attempts >= 0),
+    resident_evacuation_choice_used BOOLEAN NOT NULL DEFAULT FALSE,
     evacuation_verification_status VARCHAR(30) NOT NULL DEFAULT 'Not Reported'
         CHECK (evacuation_verification_status IN ('Not Reported', 'Pending', 'Verified', 'Needs Follow-up')),
     evacuation_center_id VARCHAR(50) NULL REFERENCES evacuation_centers(id) ON DELETE SET NULL,
@@ -75,9 +77,19 @@ CREATE INDEX IF NOT EXISTS idx_households_special_needs ON households USING gin 
 CREATE INDEX IF NOT EXISTS idx_households_family_members ON households USING gin (family_members);
 
 -- 4. Relief Goods Distributions
+CREATE TABLE IF NOT EXISTS relief_batches (
+    id VARCHAR(50) PRIMARY KEY,
+    barangay VARCHAR(50) NOT NULL CHECK (barangay IN ('Buang', 'Nagsipit')),
+    name VARCHAR(120) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (barangay, name)
+);
+
 CREATE TABLE IF NOT EXISTS relief_distributions (
     id VARCHAR(50) PRIMARY KEY,
     household_id VARCHAR(50) NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+    batch_id VARCHAR(50) NULL REFERENCES relief_batches(id) ON DELETE SET NULL,
     recipient_name VARCHAR(150) NOT NULL,
     barangay VARCHAR(50) NOT NULL CHECK (barangay IN ('Buang', 'Nagsipit')),
     purok VARCHAR(50) NOT NULL,
@@ -93,6 +105,9 @@ CREATE TABLE IF NOT EXISTS relief_distributions (
 
 CREATE INDEX IF NOT EXISTS idx_relief_household ON relief_distributions (household_id);
 CREATE INDEX IF NOT EXISTS idx_relief_barangay ON relief_distributions (barangay);
+CREATE UNIQUE INDEX IF NOT EXISTS relief_distributions_household_batch_unique
+    ON relief_distributions (household_id, batch_id)
+    WHERE batch_id IS NOT NULL;
 
 -- 5. Operational Activity & Audit Logs
 CREATE TABLE IF NOT EXISTS activity_logs (

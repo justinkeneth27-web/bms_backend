@@ -91,11 +91,15 @@ Import [`Barangay-DRRM-API.postman_collection.json`](./Barangay-DRRM-API.postman
 | `GET` | `/api/v1/evacuation-centers` | List centers with live occupancy and facilities |
 | `POST` | `/api/v1/evacuation-centers/{id}/assign` | Assign household to center |
 | `GET` | `/api/v1/relief-distributions` | List relief logs |
-| `POST` | `/api/v1/relief-distributions` | Log relief distribution |
+| `GET` | `/api/v1/relief-batches` | List relief batches for a barangay |
+| `POST` | `/api/v1/relief-batches` | Create a named relief batch |
+| `POST` | `/api/v1/relief-distributions` | Log one distribution per household in a batch (`batchId` required; duplicates return `409`) |
 | `GET` | `/api/v1/activity-logs` | Operational audit trail with shift detection |
 | `GET` | `/api/v1/activity-logs/export-csv` | Formatted CSV audit export with UTF-8 BOM |
 
 ---
+
+Relief distribution history created before batch tracking remains unassigned. New records require a batch, and PostgreSQL prevents the same household from being recorded twice in that batch.
 
 ## 🔗 Connecting the React Frontend
 Set `VITE_LARAVEL_API_URL=http://localhost:8000/api/v1` in your React frontend `.env` file to immediately connect the React UI to this Laravel + PostgreSQL API!

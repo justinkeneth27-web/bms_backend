@@ -11,10 +11,13 @@ use App\Models\OfficialAccount;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class HouseholdController extends Controller
 {
+    private const RESIDENT_STATUS_UPDATE_LIMIT = 2;
+
     /**
      * Transform a Household Eloquent model to React camelCase interface.
      */
@@ -34,6 +37,8 @@ class HouseholdController extends Controller
             'location' => $h->location ?? ['lat' => 13.3421, 'lng' => 123.6980],
             'status' => $h->status,
             'statusNote' => $h->status_note,
+            'residentStatusAttempts' => (int) $h->resident_status_attempts,
+            'residentEvacuationChoiceUsed' => (bool) $h->resident_evacuation_choice_used,
             'evacuationVerificationStatus' => $h->evacuation_verification_status ?? 'Not Reported',
             'evacuationCenterId' => $h->evacuation_center_id,
             'verificationStatus' => $h->verification_status,
@@ -74,7 +79,7 @@ class HouseholdController extends Controller
             ], 401);
         }
 
-        $query = Household::with('evacuationCenter');
+        $query = Household::query();
 
         // Resident users may ONLY view their own linked household record
         if ($user instanceof HouseholdAccount) {
@@ -201,6 +206,8 @@ class HouseholdController extends Controller
             'status' => $validated['status'],
             'status_note' => $validated['statusNote'] ?? null,
             'evacuation_center_id' => $validated['evacuationCenterId'] ?? null,
+            'resident_evacuation_choice_used' =>
+                $validated['status'] === 'MODERATE' || !empty($validated['evacuationCenterId']),
             'verification_status' => $validated['verificationStatus'],
             'special_needs' => $validated['specialNeeds'] ?? [],
             'family_members' => $validated['familyMembers'] ?? [],
@@ -283,6 +290,9 @@ class HouseholdController extends Controller
             if ($oldCenter) EvacuationCenter::find($oldCenter)?->recalculateAssignedCount();
             if ($household->evacuation_center_id) EvacuationCenter::find($household->evacuation_center_id)?->recalculateAssignedCount();
         }
+        if ($household->status === 'MODERATE' || $household->evacuation_center_id) {
+            $household->resident_evacuation_choice_used = true;
+        }
         if (isset($validated['verificationStatus'])) $household->verification_status = $validated['verificationStatus'];
         if (isset($validated['specialNeeds'])) $household->special_needs = $validated['specialNeeds'];
         if (isset($validated['familyMembers'])) $household->family_members = $validated['familyMembers'];
@@ -330,11 +340,15 @@ class HouseholdController extends Controller
             ], 403);
         }
 
-        Household::where('barangay', $validated['barangay'])->update([
+        $updates = [
             'status' => $validated['status'],
             'status_note' => $validated['statusNote'] ?? null,
             'last_status_update' => Carbon::now('Asia/Manila'),
-        ]);
+        ];
+        if ($validated['status'] === 'MODERATE') {
+            $updates['resident_evacuation_choice_used'] = true;
+        }
+        Household::where('barangay', $validated['barangay'])->update($updates);
 
         ActivityLog::record(
             'STATUS_CHANGE',
@@ -421,6 +435,17 @@ class HouseholdController extends Controller
 
         if (
             $user instanceof HouseholdAccount &&
+            $validated['status'] === 'MODERATE' &&
+            $household->resident_evacuation_choice_used
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'You have already used your Evacuated choice. Contact barangay staff to unlock it again.',
+            ], 403);
+        }
+
+        if (
+            $user instanceof HouseholdAccount &&
             $household->status === 'MODERATE' &&
             $validated['status'] === 'MODERATE' &&
             array_key_exists('evacuationCenterId', $validated) &&
@@ -431,6 +456,16 @@ class HouseholdController extends Controller
                 'success' => false,
                 'message' => 'Your barangay has locked evacuation center changes.',
             ], 403);
+        }
+
+        if (array_key_exists('evacuationCenterId', $validated) && !empty($validated['evacuationCenterId'])) {
+            $centerModel = EvacuationCenter::find($validated['evacuationCenterId']);
+            if (!$centerModel || strcasecmp($centerModel->barangay, $household->barangay) !== 0) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Invalid evacuation center for this barangay.',
+                ], 422);
+            }
         }
 
         $household->status = $validated['status'];
@@ -452,26 +487,61 @@ class HouseholdController extends Controller
         } elseif ($validated['status'] === 'SAFE') {
             $household->verification_status = 'Verified';
         }
+        if ($user instanceof OfficialAccount && $validated['status'] === 'MODERATE') {
+            $household->resident_evacuation_choice_used = true;
+        }
         $oldCenter = $household->evacuation_center_id;
         $newCenter = $oldCenter;
         $centerChanged = false;
         if (array_key_exists('evacuationCenterId', $validated)) {
             $incomingCenter = !empty($validated['evacuationCenterId']) ? $validated['evacuationCenterId'] : null;
-            if ($incomingCenter !== null) {
-                $centerModel = EvacuationCenter::find($incomingCenter);
-                if (!$centerModel || strcasecmp($centerModel->barangay, $household->barangay) !== 0) {
-                    return response()->json([
-                        'success' => false,
-                        'message' => 'Invalid evacuation center for this barangay.',
-                    ], 422);
-                }
-            }
             $newCenter = $incomingCenter;
             $centerChanged = ($oldCenter !== $newCenter);
             $household->evacuation_center_id = $newCenter;
         }
         $household->last_status_update = Carbon::now('Asia/Manila');
-        $household->save();
+        if ($user instanceof HouseholdAccount) {
+            $attemptRecorded = DB::transaction(function () use ($household, $validated): bool {
+                $query = Household::whereKey($household->id)
+                    ->where('resident_status_attempts', '<', self::RESIDENT_STATUS_UPDATE_LIMIT);
+
+                if ($validated['status'] === 'MODERATE') {
+                    $query->where('resident_evacuation_choice_used', false);
+                    $household->resident_evacuation_choice_used = true;
+                }
+
+                $updated = $query->increment('resident_status_attempts');
+
+                if ($updated === 0) {
+                    return false;
+                }
+
+                $household->save();
+                return true;
+            });
+
+            if (!$attemptRecorded) {
+                $household->refresh();
+                if (
+                    $validated['status'] === 'MODERATE' &&
+                    $household->resident_evacuation_choice_used
+                ) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'You have already used your Evacuated choice. Contact barangay staff to unlock it again.',
+                    ], 403);
+                }
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'You have used your two status updates. Please contact barangay staff to unlock resident status again.',
+                ], 403);
+            }
+
+            $household->refresh();
+        } else {
+            $household->save();
+        }
 
         if ($centerChanged) {
             if ($oldCenter) {

@@ -4,9 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
 use App\Models\BarangayConfig;
+use App\Models\Household;
 use App\Models\OfficialAccount;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class BarangayConfigController extends Controller
 {
@@ -99,7 +101,6 @@ class BarangayConfigController extends Controller
         if (empty($config->evacuation_lead)) {
             $config->evacuation_lead = $isNagsipit ? 'DRRM Officer Cynthia Ramos' : 'Barangay Captain Rolando Santos';
         }
-
         if (!empty($validated['hotline'])) {
             $config->hotline = $validated['hotline'];
         }
@@ -122,10 +123,23 @@ class BarangayConfigController extends Controller
         if (!empty($validated['puroks'])) {
             $config->puroks = $validated['puroks'];
         }
-        $config->save();
+        DB::transaction(function () use ($config, $name, $validated): void {
+            $config->save();
+
+            if ($validated['residentCenterChangeUnlocked'] ?? false) {
+                Household::where('barangay', $name)->update([
+                    'resident_status_attempts' => 0,
+                    'resident_evacuation_choice_used' => false,
+                ]);
+            }
+        });
 
         $changeDetails = array_key_exists('residentCenterChangeUnlocked', $validated)
-            ? 'Resident evacuation center changes were ' . ($config->resident_center_change_unlocked ? 'unlocked.' : 'locked.')
+            ? (
+                $config->resident_center_change_unlocked
+                    ? 'Resident status attempts and one-time Evacuated choices were reset; resident evacuation center changes are unlocked.'
+                    : 'Resident evacuation center changes were locked.'
+            )
             : "Barangay configuration updated: Hotline {$config->hotline}, Lead: {$config->evacuation_lead}.";
 
         ActivityLog::record(
