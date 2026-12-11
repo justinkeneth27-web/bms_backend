@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -80,7 +81,7 @@ class Household extends Model
     /**
      * Scope query to specific barangay.
      */
-    public function scopeForBarangay($query, string $barangay)
+    public function scopeForBarangay(Builder $query, string $barangay): Builder
     {
         return $query->where('barangay', $barangay);
     }
@@ -88,7 +89,7 @@ class Household extends Model
     /**
      * Scope query by alert status (SAFE, MODERATE, EMERGENCY).
      */
-    public function scopeStatus($query, string $status)
+    public function scopeStatus(Builder $query, string $status): Builder
     {
         return $query->where('status', strtoupper($status));
     }
