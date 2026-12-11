@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 
 class AuthController extends Controller
@@ -401,7 +402,7 @@ class AuthController extends Controller
 
         if ($smtpConfigured) {
             try {
-                Mail::mailer($mailerName)->html("
+                Mail::mailer($mailerName)->send(['html' => new HtmlString("
                     <div style='font-family:-apple-system,BlinkMacSystemFont,\"Segoe UI\",Roboto,sans-serif; max-width:540px; margin:0 auto; border:1px solid #e2e8f0; border-radius:12px; padding:28px; background:#ffffff; box-shadow:0 4px 6px -1px rgba(0,0,0,0.05);'>
                         <div style='margin-bottom:20px; border-bottom:1px solid #f1f5f9; padding-bottom:16px;'>
                             <h2 style='color:#1e3a8a; margin:0; font-size:18px; text-transform:uppercase; letter-spacing:0.5px;'>Barangay Disaster Operations Console</h2>
@@ -425,7 +426,7 @@ class AuthController extends Controller
                             Official automated security message from Barangay {$account->barangay} DRRM System. Do not reply to this email.
                         </div>
                     </div>
-                ", function ($message) use ($recipientEmail, $account, $otp, $senderEmail) {
+                ")], [], function ($message) use ($recipientEmail, $account, $otp, $senderEmail) {
                     $message->from($senderEmail, "Barangay {$account->barangay} DRRM Operations Console")
                         ->to($recipientEmail)
                         ->subject("🔐 [Barangay {$account->barangay} DRRM] Official Password Reset OTP: {$otp}");

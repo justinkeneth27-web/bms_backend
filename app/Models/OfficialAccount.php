@@ -7,6 +7,19 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\HasApiTokens;
 
+/**
+ * @property int $id
+ * @property string $username
+ * @property string $password_hash
+ * @property string $barangay
+ * @property string $official_name
+ * @property string $position
+ * @property string $phone
+ * @property string|null $email
+ * @property string|null $remember_token
+ * @property \Carbon\Carbon|null $created_at
+ * @property \Carbon\Carbon|null $updated_at
+ */
 class OfficialAccount extends Authenticatable
 {
     use HasApiTokens, Notifiable;
