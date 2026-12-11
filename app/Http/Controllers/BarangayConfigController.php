@@ -42,6 +42,7 @@ class BarangayConfigController extends Controller
                 'evacuationLead' => $c->evacuation_lead,
                 'alternateHotline' => $c->alternate_hotline,
                 'emergencyRadioChannel' => $c->emergency_radio_channel,
+                'residentCenterChangeUnlocked' => (bool) $c->resident_center_change_unlocked,
             ];
         }
 
@@ -73,6 +74,7 @@ class BarangayConfigController extends Controller
             'evacuationLead' => 'nullable|string|max:150',
             'alternateHotline' => 'nullable|string|max:100',
             'emergencyRadioChannel' => 'nullable|string|max:100',
+            'residentCenterChangeUnlocked' => 'sometimes|boolean',
             'center' => 'nullable|array',
             'center.lat' => 'nullable|numeric',
             'center.lng' => 'nullable|numeric',
@@ -113,6 +115,9 @@ class BarangayConfigController extends Controller
         if (array_key_exists('emergencyRadioChannel', $validated)) {
             $config->emergency_radio_channel = $validated['emergencyRadioChannel'];
         }
+        if (array_key_exists('residentCenterChangeUnlocked', $validated)) {
+            $config->resident_center_change_unlocked = $validated['residentCenterChangeUnlocked'];
+        }
         if (!empty($validated['center']['lat']) && !empty($validated['center']['lng'])) {
             $config->center_lat = $validated['center']['lat'];
             $config->center_lng = $validated['center']['lng'];
@@ -122,13 +127,17 @@ class BarangayConfigController extends Controller
         }
         $config->save();
 
+        $changeDetails = array_key_exists('residentCenterChangeUnlocked', $validated)
+            ? 'Resident evacuation center changes were ' . ($config->resident_center_change_unlocked ? 'unlocked.' : 'locked.')
+            : "Barangay configuration updated: Hotline {$config->hotline}, Lead: {$config->evacuation_lead}.";
+
         ActivityLog::record(
             'CONFIG_UPDATE',
             $request->input('officerName', 'DRRM Administrator'),
             $request->input('officerRole', 'Command Administrator'),
             $name,
             "Barangay {$name} Settings",
-            "Barangay configuration updated: Hotline {$config->hotline}, Lead: {$config->evacuation_lead}."
+            $changeDetails
         );
 
         return response()->json([
@@ -145,6 +154,7 @@ class BarangayConfigController extends Controller
                 'evacuationLead' => $config->evacuation_lead,
                 'alternateHotline' => $config->alternate_hotline,
                 'emergencyRadioChannel' => $config->emergency_radio_channel,
+                'residentCenterChangeUnlocked' => (bool) $config->resident_center_change_unlocked,
             ],
         ]);
     }

@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property array<string, float>|null $location
  * @property string $status
  * @property string|null $status_note
+ * @property string $evacuation_verification_status
  * @property string|null $evacuation_center_id
  * @property string $verification_status
  * @property array<int, string>|null $special_needs
@@ -48,6 +49,7 @@ class Household extends Model
         'location',
         'status',
         'status_note',
+        'evacuation_verification_status',
         'evacuation_center_id',
         'verification_status',
         'special_needs',

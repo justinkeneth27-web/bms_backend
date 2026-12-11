@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\BarangayConfig;
 use App\Models\EvacuationCenter;
 use App\Models\Household;
 use App\Models\HouseholdAccount;
@@ -33,6 +34,7 @@ class HouseholdController extends Controller
             'location' => $h->location ?? ['lat' => 13.3421, 'lng' => 123.6980],
             'status' => $h->status,
             'statusNote' => $h->status_note,
+            'evacuationVerificationStatus' => $h->evacuation_verification_status ?? 'Not Reported',
             'evacuationCenterId' => $h->evacuation_center_id,
             'verificationStatus' => $h->verification_status,
             'specialNeeds' => $h->special_needs ?? [],
@@ -364,6 +366,7 @@ class HouseholdController extends Controller
 
         $household = Household::findOrFail($id);
         $oldStatus = $household->status;
+        $oldEvacuationVerificationStatus = $household->evacuation_verification_status ?? 'Not Reported';
 
         if ($user instanceof HouseholdAccount) {
             $ownsHousehold = (!empty($user->household_id) && $household->id === $user->household_id) ||
@@ -393,13 +396,56 @@ class HouseholdController extends Controller
             'statusNote' => 'nullable|string',
             'evacuationCenterId' => 'nullable|string',
             'verificationStatus' => 'nullable|in:Pending,Verified',
+            'evacuationVerificationStatus' => 'nullable|in:Not Reported,Pending,Verified,Needs Follow-up',
             'officerName' => 'nullable|string',
             'officerRole' => 'nullable|string',
         ]);
 
+        if ($user instanceof HouseholdAccount && array_key_exists('evacuationVerificationStatus', $validated)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Residents cannot verify evacuation reports.',
+            ], 403);
+        }
+
+        if (
+            $user instanceof OfficialAccount &&
+            isset($validated['evacuationVerificationStatus']) &&
+            $validated['status'] !== 'MODERATE'
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Evacuation reports can only be verified while the household is marked evacuated.',
+            ], 422);
+        }
+
+        if (
+            $user instanceof HouseholdAccount &&
+            $household->status === 'MODERATE' &&
+            $validated['status'] === 'MODERATE' &&
+            array_key_exists('evacuationCenterId', $validated) &&
+            ($validated['evacuationCenterId'] ?: null) !== $household->evacuation_center_id &&
+            BarangayConfig::where('name', $household->barangay)->first()?->resident_center_change_unlocked !== true
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Your barangay has locked evacuation center changes.',
+            ], 403);
+        }
+
         $household->status = $validated['status'];
         if (isset($validated['statusNote'])) {
             $household->status_note = $validated['statusNote'];
+        }
+        if ($user instanceof HouseholdAccount) {
+            $household->evacuation_verification_status =
+                $validated['status'] === 'MODERATE' ? 'Pending' : 'Not Reported';
+        } elseif (isset($validated['evacuationVerificationStatus'])) {
+            $household->evacuation_verification_status = $validated['evacuationVerificationStatus'];
+        } elseif ($validated['status'] !== 'MODERATE') {
+            $household->evacuation_verification_status = 'Not Reported';
+        } elseif ($oldStatus !== 'MODERATE') {
+            $household->evacuation_verification_status = 'Pending';
         }
         if (isset($validated['verificationStatus'])) {
             $household->verification_status = $validated['verificationStatus'];
@@ -442,7 +488,10 @@ class HouseholdController extends Controller
             $validated['officerRole'] ?? 'Duty Officer',
             $household->barangay,
             "Household ID {$household->id} ({$household->head_of_family})",
-            "Changed alert status from {$oldStatus} to {$household->status}."
+            "Changed alert status from {$oldStatus} to {$household->status}." .
+                ($oldEvacuationVerificationStatus !== $household->evacuation_verification_status
+                    ? " Evacuation report marked {$household->evacuation_verification_status}."
+                    : '')
         );
 
         return response()->json(['success' => true, 'data' => self::transformHousehold($household)]);

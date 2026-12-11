@@ -17,11 +17,13 @@ class BarangayConfig extends Model
         'evacuation_lead',
         'alternate_hotline',
         'emergency_radio_channel',
+        'resident_center_change_unlocked',
     ];
 
     protected $casts = [
         'puroks' => 'array',
         'center_lat' => 'float',
         'center_lng' => 'float',
+        'resident_center_change_unlocked' => 'boolean',
     ];
 }

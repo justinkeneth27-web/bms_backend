@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS households (
     location JSONB NOT NULL DEFAULT '{"lat": 0.0, "lng": 0.0}',
     status VARCHAR(20) NOT NULL DEFAULT 'SAFE' CHECK (status IN ('SAFE', 'MODERATE', 'EMERGENCY')),
     status_note TEXT NULL,
+    evacuation_verification_status VARCHAR(30) NOT NULL DEFAULT 'Not Reported'
+        CHECK (evacuation_verification_status IN ('Not Reported', 'Pending', 'Verified', 'Needs Follow-up')),
     evacuation_center_id VARCHAR(50) NULL REFERENCES evacuation_centers(id) ON DELETE SET NULL,
     verification_status VARCHAR(20) NOT NULL DEFAULT 'Pending' CHECK (verification_status IN ('Pending', 'Verified')),
     special_needs JSONB NOT NULL DEFAULT '[]',
