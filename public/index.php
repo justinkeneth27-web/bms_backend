@@ -6,6 +6,7 @@ define('LARAVEL_START', microtime(true));
 
 if (function_exists('header_remove')) {
     @header_remove('X-Powered-By');
+    @header_remove('Server');
 }
 
 // Determine if the application is in maintenance mode...

@@ -29,11 +29,11 @@ class DdosProtectionMiddleware
         $contentLength = (int) $request->header('Content-Length', 0);
         if ($contentLength > $this->maxPayloadBytes) {
             Log::warning("DDoS Defense: Oversized payload rejected from IP: {$ip} (size: {$contentLength} bytes)");
-            return response()->json([
+            return $this->secureResponse($request, response()->json([
                 'success' => false,
                 'error' => 'Payload Too Large',
                 'message' => 'Request payload exceeds the maximum allowed security limit (5MB).',
-            ], 413);
+            ], 413));
         }
 
         // 2. Micro-burst flood circuit breaker (detects automated flood tools)
@@ -42,7 +42,7 @@ class DdosProtectionMiddleware
 
         if ($currentBurst >= $this->maxBurstPerTwoSeconds) {
             Log::warning("DDoS Defense: Burst rate limit exceeded by IP: {$ip} ({$currentBurst} reqs/2s)");
-            return response()->json([
+            return $this->secureResponse($request, response()->json([
                 'success' => false,
                 'error' => 'DDoS Burst Protection Triggered',
                 'message' => 'Security circuit breaker engaged: Too many rapid requests detected from your IP. Please slow down and wait a moment.',
@@ -51,7 +51,7 @@ class DdosProtectionMiddleware
                 'Retry-After' => '2',
                 'X-RateLimit-Limit' => (string) $this->maxBurstPerTwoSeconds,
                 'X-RateLimit-Remaining' => '0',
-            ]);
+            ]));
         }
 
         // Increment burst counter with a 2-second TTL
@@ -65,8 +65,14 @@ class DdosProtectionMiddleware
         $response = $next($request);
 
         // 4. Remove fingerprinting headers & inject OWASP Security Headers into all responses
+        return $this->secureResponse($request, $response);
+    }
+
+    protected function secureResponse(Request $request, Response $response): Response
+    {
         if (function_exists('header_remove')) {
             @header_remove('X-Powered-By');
+            @header_remove('Server');
         }
         $response->headers->remove('X-Powered-By');
         $response->headers->remove('Server');

@@ -67,7 +67,6 @@ $healthHandler = function () {
 
     return response()->json([
         'status' => 'ok',
-        'framework' => 'Laravel ' . app()->version(),
         'database' => [
             'connected' => $dbConnected,
             'message' => $dbMessage,
