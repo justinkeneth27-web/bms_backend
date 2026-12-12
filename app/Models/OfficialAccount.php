@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\BarangayTable;
+use App\Support\UsesBarangayTable;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
@@ -22,6 +24,7 @@ use Laravel\Sanctum\HasApiTokens;
  */
 class OfficialAccount extends Authenticatable
 {
+    use UsesBarangayTable;
     use HasApiTokens, Notifiable;
 
     protected $table = 'official_accounts';
@@ -73,5 +76,30 @@ class OfficialAccount extends Authenticatable
         }
 
         return false;
+    }
+
+    public static function findByUsernameAcrossBarangays(
+        string $username,
+        ?string $barangay = null
+    ): ?self {
+        $normalized = str_replace('.', '', strtolower(trim($username)));
+        $barangays = $barangay
+            ? [BarangayTable::normalize($barangay)]
+            : BarangayTable::BARANGAYS;
+
+        foreach (array_filter($barangays) as $name) {
+            $account = BarangayTable::queryFor(self::class, $name)
+                ->where(function ($query) use ($username, $normalized) {
+                    $query->where('username', $username)
+                        ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$normalized]);
+                })
+                ->first();
+
+            if ($account) {
+                return $account;
+            }
+        }
+
+        return null;
     }
 }

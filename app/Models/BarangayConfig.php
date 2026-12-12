@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Support\UsesBarangayTable;
 use Illuminate\Database\Eloquent\Model;
 
 class BarangayConfig extends Model
 {
+    use UsesBarangayTable;
+
     protected $table = 'barangay_configs';
 
     protected $fillable = [

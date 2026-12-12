@@ -2,11 +2,15 @@
 
 namespace App\Models;
 
+use App\Support\UsesBarangayTable;
+use App\Support\BarangayTable;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 
 class ActivityLog extends Model
 {
+    use UsesBarangayTable;
+
     protected $table = 'activity_logs';
     public $incrementing = false;
     protected $keyType = 'string';
@@ -42,6 +46,7 @@ class ActivityLog extends Model
         string $details,
         ?string $terminal = null
     ): self {
+        config(['barangay.current' => BarangayTable::normalize($barangay)]);
         $now = Carbon::now('Asia/Manila');
         $hour = $now->hour;
         // Standard working hours: 08:00 to 17:00 (8 AM - 5 PM)

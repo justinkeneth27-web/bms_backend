@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Support\BarangayTable;
+use App\Support\UsesBarangayTable;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Hash;
@@ -20,6 +22,7 @@ use Laravel\Sanctum\HasApiTokens;
  */
 class HouseholdAccount extends Authenticatable
 {
+    use UsesBarangayTable;
     use HasApiTokens, Notifiable;
 
     protected $table = 'household_accounts';
@@ -72,5 +75,22 @@ class HouseholdAccount extends Authenticatable
     public function verifyPassword(string $plainPassword): bool
     {
         return Hash::check($plainPassword, $this->password_hash);
+    }
+
+    public static function findByEmailAcrossBarangays(string $email): ?self
+    {
+        $email = strtolower(trim($email));
+
+        foreach (BarangayTable::BARANGAYS as $barangay) {
+            $account = BarangayTable::queryFor(self::class, $barangay)
+                ->whereRaw('LOWER(email) = ?', [$email])
+                ->first();
+
+            if ($account) {
+                return $account;
+            }
+        }
+
+        return null;
     }
 }

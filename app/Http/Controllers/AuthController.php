@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\BarangayTable;
 use App\Models\ActivityLog;
 use App\Models\EvacuationCenter;
 use App\Models\Household;
@@ -36,15 +37,10 @@ class AuthController extends Controller
         ]);
 
         $cleanUsername = str_replace('.', '', strtolower(trim($validated['username'])));
-        $query = OfficialAccount::where(function ($q) use ($validated, $cleanUsername) {
-            $q->where('username', $validated['username'])
-              ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$cleanUsername]);
-        });
-        if (!empty($validated['barangay'])) {
-            $query->where('barangay', $validated['barangay']);
-        }
-
-        $account = $query->first();
+        $account = OfficialAccount::findByUsernameAcrossBarangays(
+            $validated['username'],
+            $validated['barangay'] ?? null
+        );
 
         if (!$account || !$account->verifyPassword($validated['password'])) {
             return response()->json([
@@ -89,7 +85,7 @@ class AuthController extends Controller
         ]);
 
         $cleanEmail = strtolower(trim($validated['email']));
-        $account = HouseholdAccount::where('email', $cleanEmail)->first();
+        $account = HouseholdAccount::findByEmailAcrossBarangays($cleanEmail);
 
         if (!$account || !$account->verifyPassword($validated['password'])) {
             return response()->json([
@@ -103,10 +99,13 @@ class AuthController extends Controller
         // Fetch associated household record
         $household = null;
         if (!empty($account->household_id)) {
-            $household = Household::find($account->household_id);
+            $household = BarangayTable::queryFor(Household::class, $account->barangay)
+                ->whereKey($account->household_id)
+                ->first();
         }
         if (!$household) {
-            $household = Household::where('head_of_family', $account->head_of_family)
+            $household = BarangayTable::queryFor(Household::class, $account->barangay)
+                ->where('head_of_family', $account->head_of_family)
                 ->where('barangay', $account->barangay)
                 ->first();
         }
@@ -264,11 +263,7 @@ class AuthController extends Controller
             'username' => 'required|string',
         ]);
 
-        $cleanUsername = str_replace('.', '', strtolower(trim($validated['username'])));
-        $account = OfficialAccount::where(function ($q) use ($validated, $cleanUsername) {
-            $q->where('username', $validated['username'])
-              ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$cleanUsername]);
-        })->first();
+        $account = OfficialAccount::findByUsernameAcrossBarangays($validated['username']);
 
         if (!$account) {
             return response()->json([
@@ -330,11 +325,7 @@ class AuthController extends Controller
             'email' => 'nullable|email',
         ]);
 
-        $cleanUsername = str_replace('.', '', strtolower(trim($validated['username'])));
-        $account = OfficialAccount::where(function ($q) use ($validated, $cleanUsername) {
-            $q->where('username', $validated['username'])
-              ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$cleanUsername]);
-        })->first();
+        $account = OfficialAccount::findByUsernameAcrossBarangays($validated['username']);
 
         if (!$account) {
             return response()->json([
@@ -491,11 +482,7 @@ class AuthController extends Controller
             'otp' => 'required|string|size:6',
         ]);
 
-        $cleanUsername = str_replace('.', '', strtolower(trim($validated['username'])));
-        $account = OfficialAccount::where(function ($q) use ($validated, $cleanUsername) {
-            $q->where('username', $validated['username'])
-              ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$cleanUsername]);
-        })->first();
+        $account = OfficialAccount::findByUsernameAcrossBarangays($validated['username']);
 
         if (!$account) {
             return response()->json(['success' => false, 'message' => 'Official account not found.'], 404);
@@ -536,11 +523,7 @@ class AuthController extends Controller
             'newPassword' => 'required|string|min:6',
         ]);
 
-        $cleanUsername = str_replace('.', '', strtolower(trim($validated['username'])));
-        $account = OfficialAccount::where(function ($q) use ($validated, $cleanUsername) {
-            $q->where('username', $validated['username'])
-              ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$cleanUsername]);
-        })->first();
+        $account = OfficialAccount::findByUsernameAcrossBarangays($validated['username']);
 
         if (!$account) {
             return response()->json(['success' => false, 'message' => 'Official account not found.'], 404);

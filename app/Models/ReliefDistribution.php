@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Support\UsesBarangayTable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ReliefDistribution extends Model
 {
+    use UsesBarangayTable;
+
     protected $table = 'relief_distributions';
     public $incrementing = false;
     protected $keyType = 'string';

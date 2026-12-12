@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\UsesBarangayTable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -34,6 +35,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Household extends Model
 {
+    use UsesBarangayTable;
+
     protected $table = 'households';
     public $incrementing = false;
     protected $keyType = 'string';

@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Support\UsesBarangayTable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ReliefBatch extends Model
 {
+    use UsesBarangayTable;
+
     protected $table = 'relief_batches';
     public $incrementing = false;
     protected $keyType = 'string';

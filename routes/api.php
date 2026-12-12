@@ -83,7 +83,7 @@ $healthHandler = function () {
 Route::get('/health', $healthHandler);
 
 // Protected Dedicated Admin & User Endpoints (Root alias)
-Route::middleware(['throttle:api', 'auth:sanctum'])->group(function () {
+Route::middleware(['throttle:api', 'auth:sanctum', 'barangay.table'])->group(function () {
     Route::get('/admin', [AuthController::class, 'getAdminInfo']);
     Route::get('/user', [AuthController::class, 'getUserInfo']);
 });
@@ -117,7 +117,7 @@ Route::prefix('v1')->middleware('throttle:api')->group(function () use ($healthH
     });
 
     // All operational & sensitive data endpoints strictly require valid Sanctum authentication
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'barangay.table'])->group(function () {
         // Session endpoints
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::get('/auth/user', function (Request $request) {
