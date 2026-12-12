@@ -33,7 +33,15 @@ class EvacuationCenterController extends Controller
             $query->where('barangay', $request->query('barangay'));
         }
 
-        $centers = $query->orderBy('name')->get();
+        $centers = $query
+            ->withCount([
+                'households as confirmed_households_count' => function ($households) {
+                    $households->where('status', 'MODERATE')
+                        ->where('evacuation_verification_status', 'Verified');
+                },
+            ])
+            ->orderBy('name')
+            ->get();
 
         $transformed = $centers->map(function ($c) {
             return [
@@ -42,7 +50,7 @@ class EvacuationCenterController extends Controller
                 'barangay' => $c->barangay,
                 'purok' => $c->purok,
                 'capacityFamilies' => $c->capacity_families,
-                'assignedCount' => $c->assigned_count,
+                'assignedCount' => (int) $c->confirmed_households_count,
                 'location' => $c->location,
                 'managerName' => $c->manager_name,
                 'managerContact' => $c->manager_contact,

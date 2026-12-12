@@ -42,7 +42,10 @@ class EvacuationCenter extends Model
      */
     public function recalculateAssignedCount(): int
     {
-        $count = $this->households()->count();
+        $count = $this->households()
+            ->where('status', 'MODERATE')
+            ->where('evacuation_verification_status', 'Verified')
+            ->count();
         $this->assigned_count = $count;
         if ($this->capacity_families > 0 && $count >= $this->capacity_families) {
             $this->status = 'Full';

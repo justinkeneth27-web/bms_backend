@@ -492,13 +492,14 @@ class HouseholdController extends Controller
         }
         $oldCenter = $household->evacuation_center_id;
         $newCenter = $oldCenter;
-        $centerChanged = false;
         if (array_key_exists('evacuationCenterId', $validated)) {
             $incomingCenter = !empty($validated['evacuationCenterId']) ? $validated['evacuationCenterId'] : null;
             $newCenter = $incomingCenter;
-            $centerChanged = ($oldCenter !== $newCenter);
-            $household->evacuation_center_id = $newCenter;
         }
+        if ($validated['status'] !== 'MODERATE') {
+            $newCenter = null;
+        }
+        $household->evacuation_center_id = $newCenter;
         $household->last_status_update = Carbon::now('Asia/Manila');
         if ($user instanceof HouseholdAccount) {
             $attemptRecorded = DB::transaction(function () use ($household, $validated): bool {
@@ -543,13 +544,8 @@ class HouseholdController extends Controller
             $household->save();
         }
 
-        if ($centerChanged) {
-            if ($oldCenter) {
-                EvacuationCenter::find($oldCenter)?->recalculateAssignedCount();
-            }
-            if ($newCenter) {
-                EvacuationCenter::find($newCenter)?->recalculateAssignedCount();
-            }
+        foreach (array_unique(array_filter([$oldCenter, $newCenter])) as $centerId) {
+            EvacuationCenter::find($centerId)?->recalculateAssignedCount();
         }
 
         ActivityLog::record(
