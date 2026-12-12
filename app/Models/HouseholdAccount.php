@@ -106,8 +106,10 @@ class HouseholdAccount extends Authenticatable
             $barangay = BarangayTable::normalize($record->barangay ?? null);
             if (!$barangay) return null;
 
-            $account = new self();
-            $account->setTable(BarangayTable::tableName('household_accounts', $barangay));
+            $accountClass = $barangay === 'Buang'
+                ? BuangHouseholdAccount::class
+                : NagsipitHouseholdAccount::class;
+            $account = new $accountClass();
             $account->setRawAttributes((array) $record, true);
             return $account;
         }

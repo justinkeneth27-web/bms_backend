@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -22,6 +23,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Relation::morphMap([
+            'buang_household_account' => \App\Models\BuangHouseholdAccount::class,
+            'nagsipit_household_account' => \App\Models\NagsipitHouseholdAccount::class,
+        ]);
+
         $this->configureRateLimiting();
     }
 
