@@ -6,6 +6,7 @@ use App\Support\BarangayTable;
 use App\Support\UsesBarangayTable;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -87,16 +88,48 @@ class OfficialAccount extends Authenticatable
             ? [BarangayTable::normalize($barangay)]
             : BarangayTable::BARANGAYS;
 
-        foreach (array_filter($barangays) as $name) {
-            $account = BarangayTable::queryFor(self::class, $name)
-                ->where(function ($query) use ($username, $normalized) {
-                    $query->where('username', $username)
-                        ->orWhereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$normalized]);
-                })
-                ->first();
+        $barangays = array_values(array_filter($barangays));
+        if (!$barangays) return null;
 
-            if ($account) {
+        if ($barangay) {
+            $queries = [DB::table(BarangayTable::tableName('official_accounts', $barangays[0]))->select('*')];
+        } else {
+            $queries = [];
+            foreach ($barangays as $name) {
+                $queries[] = DB::table(BarangayTable::tableName('official_accounts', $name))->select('*');
+            }
+        }
+
+        foreach ([false, true] as $normalizedLookup) {
+            foreach ($queries as $query) {
+                if ($normalizedLookup) {
+                    $query->whereRaw("LOWER(REPLACE(username, '.', '')) = ?", [$normalized]);
+                } else {
+                    $query->where('username', $username);
+                }
+            }
+
+            $union = array_shift($queries);
+            foreach ($queries as $query) {
+                $union->unionAll($query);
+            }
+
+            $record = $union->first();
+            if ($record) {
+                $recordBarangay = BarangayTable::normalize($record->barangay ?? null);
+                if (!$recordBarangay) return null;
+
+                $account = new self();
+                $account->setTable(BarangayTable::tableName('official_accounts', $recordBarangay));
+                $account->setRawAttributes((array) $record, true);
                 return $account;
+            }
+
+            if (!$normalizedLookup) {
+                $queries = [];
+                foreach ($barangays as $name) {
+                    $queries[] = DB::table(BarangayTable::tableName('official_accounts', $name))->select('*');
+                }
             }
         }
 

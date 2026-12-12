@@ -6,6 +6,7 @@ use App\Support\BarangayTable;
 use App\Support\UsesBarangayTable;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -81,14 +82,34 @@ class HouseholdAccount extends Authenticatable
     {
         $email = strtolower(trim($email));
 
-        foreach (BarangayTable::BARANGAYS as $barangay) {
-            $account = BarangayTable::queryFor(self::class, $barangay)
-                ->whereRaw('LOWER(email) = ?', [$email])
-                ->first();
-
-            if ($account) {
-                return $account;
+        foreach ([false, true] as $caseInsensitive) {
+            $queries = [];
+            foreach (BarangayTable::BARANGAYS as $barangay) {
+                $query = DB::table(BarangayTable::tableName('household_accounts', $barangay))
+                    ->select('*');
+                if ($caseInsensitive) {
+                    $query->whereRaw('LOWER(email) = ?', [$email]);
+                } else {
+                    $query->where('email', $email);
+                }
+                $queries[] = $query;
             }
+
+            $union = array_shift($queries);
+            foreach ($queries as $query) {
+                $union->unionAll($query);
+            }
+
+            $record = $union->first();
+            if (!$record) continue;
+
+            $barangay = BarangayTable::normalize($record->barangay ?? null);
+            if (!$barangay) return null;
+
+            $account = new self();
+            $account->setTable(BarangayTable::tableName('household_accounts', $barangay));
+            $account->setRawAttributes((array) $record, true);
+            return $account;
         }
 
         return null;

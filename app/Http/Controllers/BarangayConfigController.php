@@ -127,10 +127,15 @@ class BarangayConfigController extends Controller
             $config->save();
 
             if ($validated['residentCenterChangeUnlocked'] ?? false) {
-                Household::where('barangay', $name)->update([
-                    'resident_status_attempts' => 0,
-                    'resident_evacuation_choice_used' => false,
-                ]);
+                Household::where('barangay', $name)
+                    ->where(function ($query) {
+                        $query->where('resident_status_attempts', '>', 0)
+                            ->orWhere('resident_evacuation_choice_used', true);
+                    })
+                    ->update([
+                        'resident_status_attempts' => 0,
+                        'resident_evacuation_choice_used' => false,
+                    ]);
             }
         });
 
