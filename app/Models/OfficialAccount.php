@@ -121,9 +121,7 @@ class OfficialAccount extends Authenticatable
 
                 $account = new self();
                 $account->setTable(BarangayTable::tableName('official_accounts', $recordBarangay));
-                $account->setRawAttributes((array) $record, true);
-                $account->exists = true;
-                return $account;
+                return $account->newFromBuilder((array) $record);
             }
 
             if (!$normalizedLookup) {
