@@ -6,6 +6,11 @@ use App\Support\UsesBarangayTable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property string $id
+ * @property string $barangay
+ * @property string $name
+ */
 class ReliefBatch extends Model
 {
     use UsesBarangayTable;

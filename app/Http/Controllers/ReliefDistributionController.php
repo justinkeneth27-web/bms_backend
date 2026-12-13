@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ReliefDistributionController extends Controller
 {
@@ -174,8 +175,8 @@ class ReliefDistributionController extends Controller
         }
 
         $validated = $request->validate([
-            'householdId' => 'required|string|exists:households,id',
-            'batchId' => 'required|string|exists:relief_batches,id',
+            'householdId' => ['required', 'string', Rule::exists((new Household())->getTable(), 'id')],
+            'batchId' => ['required', 'string', Rule::exists((new ReliefBatch())->getTable(), 'id')],
             'item' => 'required|string|max:150',
             'qty' => 'required|string|max:50',
             'location' => 'required|string|max:150',

@@ -6,6 +6,20 @@ use App\Support\UsesBarangayTable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
+/**
+ * @property string $id
+ * @property string $household_id
+ * @property string|null $batch_id
+ * @property string $recipient_name
+ * @property string $barangay
+ * @property string $purok
+ * @property string $item
+ * @property string $qty
+ * @property string $location
+ * @property \Carbon\Carbon|null $distributed_at
+ * @property string $officer_name
+ * @property string|null $notes
+ */
 class ReliefDistribution extends Model
 {
     use UsesBarangayTable;
